@@ -36,7 +36,12 @@ chmod +x xtool.AppImage
 rm -rf /opt/xtool
 mv squashfs-root /opt/xtool
 rm -f xtool.AppImage
-ln -sf /opt/xtool/AppRun /usr/local/bin/xtool
+echo "--- /opt/xtool:"; ls -la /opt/xtool; ls -la /opt/xtool/usr/bin 2>/dev/null || true
+# A small launcher instead of a symlink, so it works however the AppImage lays out AppRun.
+if [ -x /opt/xtool/AppRun ]; then target=/opt/xtool/AppRun; else target=/opt/xtool/usr/bin/xtool; fi
+printf '#!/bin/sh\nexec %s "$@"\n' "$target" > /usr/local/bin/xtool
+chmod 755 /usr/local/bin/xtool
+/usr/local/bin/xtool --help > /tmp/xtool-help.txt; head -5 /tmp/xtool-help.txt
 
 # The engine runs guests as "user" (uid 1000) with /home/user mounted from the app.
 id user >/dev/null 2>&1 || useradd -m -u 1000 -s /bin/bash user

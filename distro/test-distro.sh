@@ -11,13 +11,13 @@ sudo tar -C "$root" -c . | docker import - "$image" >/dev/null
 run() {
     echo "::group::$*"
     docker run --rm --platform linux/amd64 -u 1000:1000 -w /home/user "$image" \
-        /bin/bash -lc "$*"
+        /bin/bash -lc "set -o pipefail; $*"
     echo "::endgroup::"
 }
 
 run 'cat /etc/xtool-box/versions'
 run 'swift --version'
-run 'xtool --help | head -20'
+run 'command -v xtool && ls -la /usr/local/bin /opt/xtool && xtool --help > /tmp/h.txt && head -20 /tmp/h.txt'
 # A real compile and link with the toolchain, in the user's home, as on the phone.
 run 'mkdir -p /tmp/hello && cd /tmp/hello && swift package init --type executable --name hello >/dev/null && swift build -c release 2>&1 | tail -5 && .build/release/hello'
 docker rmi "$image" >/dev/null
