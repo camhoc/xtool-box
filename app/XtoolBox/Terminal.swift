@@ -16,6 +16,9 @@ final class Terminal: ObservableObject {
     private var timer: Timer?
     private var counter = 0
     private let limit = 400_000
+    /// Output of the running command alone (for remote control), and who to tell when it ends.
+    private(set) var jobOutput = ""
+    var onFinish: ((_ command: String, _ code: String, _ output: String) -> Void)?
 
     func run(_ command: String) {
         let command = command.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -38,6 +41,7 @@ final class Terminal: ObservableObject {
         AppLog.log("terminal: $ \(command)")
         job = base
         offset = 0
+        jobOutput = ""
         busy = true
         current = command
         timer?.invalidate()
@@ -71,8 +75,10 @@ final class Terminal: ObservableObject {
             if code != "0" { append("[exit \(code)]\n") }
             AppLog.log("terminal: exit \(code)")
             timer?.invalidate(); timer = nil
+            let finished = current ?? ""
             busy = false
             current = nil
+            onFinish?(finished, code, jobOutput)
             for ext in ["out", "rc"] { try? FileManager.default.removeItem(at: job.appendingPathExtension(ext)) }
             self.job = nil
         }
@@ -85,7 +91,10 @@ final class Terminal: ObservableObject {
         let data = handle.readDataToEndOfFile()
         guard !data.isEmpty else { return }
         offset += UInt64(data.count)
-        append(Self.clean(String(decoding: data, as: UTF8.self)))
+        let text = Self.clean(String(decoding: data, as: UTF8.self))
+        jobOutput += text
+        if jobOutput.count > 200_000 { jobOutput = String(jobOutput.suffix(150_000)) }
+        append(text)
     }
 
     private func append(_ text: String) {

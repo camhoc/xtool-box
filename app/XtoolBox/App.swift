@@ -52,7 +52,11 @@ struct RootView: View {
                 }
             }
         }
-        .onChange(of: scenePhase) { _, phase in if phase == .active { engine.refreshJIT() } }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { engine.refreshJIT(); RemoteControl.shared.resume() }
+            if phase == .background { RemoteControl.shared.pause() }
+        }
+        .onAppear { RemoteControl.shared.resume() }
     }
 }
 
@@ -231,6 +235,7 @@ struct SettingsView: View {
             .onChange(of: engine.arenaMB) { _, v in UserDefaults.standard.set(v, forKey: "arenaMB") }
             .onChange(of: engine.ramBudgetMB) { _, v in UserDefaults.standard.set(v, forKey: "ramBudgetMB") }
             .onChange(of: engine.swapMB) { _, v in UserDefaults.standard.set(v, forKey: "swapMB") }
+            RemoteControlSection()
             Section("About") {
                 Text("xtool-box is GPL-3.0. The Linux engine is from Madeira (LKD from voile-lkd, FEX). Swift is from swift.org and xtool from xtool-org. Apple's SDK is never included: xtool setup makes it from your own Xcode.xip.")
                     .font(.footnote)

@@ -29,8 +29,8 @@ targets:
       base:
         PRODUCT_NAME: XtoolBox
         PRODUCT_BUNDLE_IDENTIFIER: com.camhoc.xtoolbox
-        MARKETING_VERSION: "0.2.0"
-        CURRENT_PROJECT_VERSION: "3"
+        MARKETING_VERSION: "0.3.0"
+        CURRENT_PROJECT_VERSION: "4"
         SWIFT_VERSION: "5.0"
         SWIFT_OBJC_BRIDGING_HEADER: XtoolBox/Bridging-Header.h
         CODE_SIGN_ENTITLEMENTS: XtoolBox/XtoolBox.entitlements
