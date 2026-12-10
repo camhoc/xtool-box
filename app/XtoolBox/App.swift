@@ -61,7 +61,10 @@ struct RootView: View {
 struct SetupView: View {
     @ObservedObject var engine = LinuxEngine.shared
     @ObservedObject var distro = Distro.shared
-    @State private var picking = false
+    @ObservedObject var jit = BuiltInJIT.shared
+    @ObservedObject var pairing = OnDevicePairing.shared
+    @State private var importing = false
+    @State private var importingPairing = false   // what the importer is for; kept until the next pick
 
     var body: some View {
         List {
@@ -81,7 +84,7 @@ struct SetupView: View {
                 } else {
                     if distro.paused { Button("Resume download") { distro.resumeDownload() } }
                     Button(distro.installed ? "Download the newest distro again" : "Download and install (890 MB)") { distro.download() }
-                    Button("Install from Files (.tar.xz)") { picking = true }
+                    Button("Install from Files (.tar.xz)") { importingPairing = false; importing = true }
                     if !distro.status.isEmpty { Text(distro.status).font(.footnote).foregroundStyle(.secondary) }
                 }
             }
@@ -89,8 +92,26 @@ struct SetupView: View {
                 if engine.jitReady {
                     Label("JIT is on", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
                 } else {
-                    Button("Enable JIT with StikDebug") { engine.enableJIT() }
-                    Text("Open xtool-box from the Home Screen first, not from another app.").font(.footnote).foregroundStyle(.secondary)
+                    if !jit.paired {
+                        if OnDevicePairing.isSupported {
+                            Button("Pair this device (once)") { OnDevicePairing.shared.start() }
+                                .disabled(pairing.active)
+                            OnDevicePairingPanel()
+                        }
+                        Button("Import a pairing file instead") { importingPairing = true; importing = true }
+                    } else {
+                        Button(jit.busy ? "Enabling JIT…" : "Enable JIT (built-in)") {
+                            jit.enable { engine.refreshJIT() }
+                        }
+                        .disabled(jit.busy)
+                    }
+                    if let s = jit.status, jit.busy { Text(s).font(.footnote) }
+                    if let e = jit.error { Text(e).font(.footnote).foregroundStyle(.red) }
+                    if let l = jit.loopback { Text(l).font(.footnote).foregroundStyle(.secondary) }
+                    Button("Check the loopback VPN") { jit.checkLoopback() }.font(.footnote)
+                    Button("Use StikDebug instead") { engine.enableJIT() }.font(.footnote)
+                    Text("Built-in JIT needs LocalDevVPN (or Madeira's VPN) connected, on Wi-Fi or with no network, not cellular data. Open xtool-box from the Home Screen.")
+                        .font(.footnote).foregroundStyle(.secondary)
                 }
             }
             Section("3. Start Linux") {
@@ -114,9 +135,12 @@ struct SetupView: View {
                     .font(.footnote).foregroundStyle(.secondary)
             }
         }
-        .fileImporter(isPresented: $picking, allowedContentTypes: [.item]) { result in
-            if case .success(let url) = result { distro.installFromFile(url) }
+        // One importer for both (SwiftUI honours only one fileImporter per view).
+        .fileImporter(isPresented: $importing, allowedContentTypes: [.item]) { result in
+            guard case .success(let url) = result else { return }
+            if importingPairing { jit.importPairing(url) } else { distro.installFromFile(url) }
         }
+        .onAppear { if !engine.jitReady { jit.checkLoopback() } }
     }
 }
 

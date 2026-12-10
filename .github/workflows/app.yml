@@ -61,8 +61,37 @@ jobs:
             echo "also embedding $name"
             ditto "$app/Frameworks/$name" "app/Frameworks/$name"
           done
+          # Built-in JIT: Madeira's helper extension and the StikJIT framework it loads.
+          mkdir -p app/PlugIns
+          rm -rf app/PlugIns/MadeiraJITHelper.appex app/Frameworks/StikJIT.framework
+          ditto "$app/PlugIns/MadeiraJITHelper.appex" app/PlugIns/MadeiraJITHelper.appex
+          ditto "$app/Frameworks/StikJIT.framework" app/Frameworks/StikJIT.framework
+          codesign -d --entitlements - --xml app/PlugIns/MadeiraJITHelper.appex > app/PlugIns/helper.entitlements 2>/dev/null || true
+          echo "--- helper entitlements:"; plutil -p app/PlugIns/helper.entitlements || true
+          echo "--- helper Info.plist:"; plutil -p app/PlugIns/MadeiraJITHelper.appex/Info.plist | head -40
           echo "--- ABI and exports"
           nm -gU app/Frameworks/ObeliskCore.framework/ObeliskCore | grep -E 'md_obelisk_(abi_version|arena_open|run|jit_probe|set_code_cache_max|set_stage)$'
+
+      - name: Cache the Rust build of the pairing library
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            native/rppairing/target
+          key: rppairing-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('native/rppairing/Cargo.lock', 'native/rppairing/src/**') }}
+
+      - name: Build the on-device pairing library (Rust, from Madeira's build/rppairing-ios)
+        working-directory: native/rppairing
+        env:
+          IPHONEOS_DEPLOYMENT_TARGET: "17.0"
+        run: |
+          rustup target add aarch64-apple-ios
+          cargo build --release --locked --target aarch64-apple-ios
+          mkdir -p ../../app/lib
+          cp target/aarch64-apple-ios/release/libmadeira_rppairing.a ../../app/lib/
+          python3 notices.py ../../app/Resources/LICENSES-rppairing-crates.txt
+          ls -l ../../app/lib
 
       - name: Generate the Xcode project
         working-directory: app
@@ -88,11 +117,25 @@ jobs:
           for fw in Frameworks/*.framework; do
             [ -d "$app/Frameworks/$(basename "$fw")" ] || ditto "$fw" "$app/Frameworks/$(basename "$fw")"
           done
+          # Built-in JIT helper: renamed under this app's bundle ID, then signed with its own entitlements.
+          mkdir -p "$app/PlugIns"
+          ditto PlugIns/MadeiraJITHelper.appex "$app/PlugIns/MadeiraJITHelper.appex"
+          appid=$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$app/Info.plist")
+          /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier $appid.JITHelper" "$app/PlugIns/MadeiraJITHelper.appex/Info.plist"
+          /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName xtool-box JIT Helper" "$app/PlugIns/MadeiraJITHelper.appex/Info.plist" || true
+          rm -f "$app/PlugIns/MadeiraJITHelper.appex/embedded.mobileprovision"
+          [ -d "$app/Frameworks/StikJIT.framework" ] || ditto Frameworks/StikJIT.framework "$app/Frameworks/StikJIT.framework"
           for fw in "$app"/Frameworks/*.framework; do codesign --force --sign - "$fw"; done
+          if [ -s PlugIns/helper.entitlements ]; then
+            codesign --force --sign - --entitlements PlugIns/helper.entitlements "$app/PlugIns/MadeiraJITHelper.appex"
+          else
+            codesign --force --sign - "$app/PlugIns/MadeiraJITHelper.appex"
+          fi
           # Ad-hoc signature with the requested entitlements: SideStore and others re-sign it.
           codesign --force --sign - --entitlements XtoolBox/XtoolBox.entitlements "$app"
           codesign -d --entitlements :- "$app" | grep -q get-task-allow
           test -f "$app/agent.sh" && test -f "$app/madeira-jit.js"
+          test -f "$app/PlugIns/MadeiraJITHelper.appex/Info.plist" && test -d "$app/Frameworks/StikJIT.framework"
           mkdir -p ../dist/Payload
           ditto "$app" ../dist/Payload/XtoolBox.app
           cd ../dist && zip -qry xtool-box.ipa Payload && rm -rf Payload

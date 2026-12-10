@@ -1,0 +1,9 @@
+app/lib/
+app/Frameworks/
+app/PlugIns/
+app/build/
+app/*.xcodeproj/
+app/XtoolBox/Info.plist
+app/Resources/LICENSES-rppairing-crates.txt
+native/rppairing/target/
+dist/
