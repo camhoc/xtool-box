@@ -1,0 +1,60 @@
+#!/usr/bin/env bash
+# Runs inside the debian:trixie amd64 container started by build-distro.sh.
+set -euo pipefail
+export DEBIAN_FRONTEND=noninteractive
+: "${SWIFT_VERSION:?}" "${XTOOL_TAG:?}"
+
+apt-get update
+# What swift.org lists for Debian, plus the tools xtool and SwiftPM call.
+apt-get install -y --no-install-recommends \
+    ca-certificates curl gnupg xz-utils zstd unzip zip file less nano git \
+    binutils gcc g++ libc6-dev libgcc-14-dev libstdc++-14-dev \
+    libcurl4-openssl-dev libedit2 libedit-dev libicu-dev libncurses-dev libpython3-dev \
+    libsqlite3-0 libsqlite3-dev libxml2-dev libz3-dev pkg-config tzdata uuid-dev zlib1g-dev
+# gold was dropped from newer binutils; Swift falls back to its own lld when it is missing.
+apt-get install -y --no-install-recommends binutils-gold || echo "binutils-gold not available, continuing"
+
+# Swift for Debian 13, checked against swift.org's signing keys.
+cd /tmp
+base="https://download.swift.org/swift-${SWIFT_VERSION}-release/debian13/swift-${SWIFT_VERSION}-RELEASE"
+file="swift-${SWIFT_VERSION}-RELEASE-debian13.tar.gz"
+curl -fsSLO "$base/$file"
+curl -fsSLO "$base/$file.sig"
+curl -fsSL https://www.swift.org/keys/all-keys.asc | gpg --batch --import -
+gpg --batch --verify "$file.sig" "$file"
+tar -xzf "$file" --directory / --strip-components=1
+rm -f "$file" "$file.sig"
+rm -rf /root/.gnupg
+
+# xtool: the AppImage is unpacked, because there is no FUSE inside the engine.
+curl -fsSL -o xtool.AppImage "https://github.com/xtool-org/xtool/releases/download/${XTOOL_TAG}/xtool-x86_64.AppImage"
+chmod +x xtool.AppImage
+./xtool.AppImage --appimage-extract >/dev/null
+rm -rf /opt/xtool
+mv squashfs-root /opt/xtool
+rm -f xtool.AppImage
+ln -sf /opt/xtool/AppRun /usr/local/bin/xtool
+
+# The engine runs guests as "user" (uid 1000) with /home/user mounted from the app.
+id user >/dev/null 2>&1 || useradd -m -u 1000 -s /bin/bash user
+cat > /etc/profile.d/xtool-box.sh <<'EOF'
+export PATH=/usr/local/bin:/usr/bin:/bin
+export HOME=/home/user USER=user LOGNAME=user
+# xtool and SwiftPM keep their caches in the home folder, which the app keeps.
+export XDG_CACHE_HOME=/home/user/.cache
+EOF
+
+# Versions for the app and for the release notes.
+mkdir -p /etc/xtool-box
+{
+    echo "debian=$(cat /etc/debian_version)"
+    echo "swift=${SWIFT_VERSION}"
+    echo "xtool=${XTOOL_TAG}"
+    echo "built=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+} > /etc/xtool-box/versions
+
+# Make it smaller: package caches, docs, manuals, translations.
+apt-get clean
+rm -rf /var/lib/apt/lists/* /var/cache/apt/* /var/log/* /tmp/* \
+       /usr/share/doc/* /usr/share/man/* /usr/share/info/* \
+       /usr/share/locale/*

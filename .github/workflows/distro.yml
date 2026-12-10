@@ -1,0 +1,77 @@
+name: Build Linux distro
+
+# The "WSL" of xtool-box: Debian 13 x86-64 + Swift + xtool, packed for the app.
+# Runs on a Linux runner; no Mac and no Xcode are involved.
+
+on:
+  workflow_dispatch:
+    inputs:
+      swift:
+        description: Swift version (swift.org, Debian 13 build)
+        default: 6.4.3
+      xtool:
+        description: xtool release tag (empty = latest)
+        default: ""
+      publish:
+        description: Publish as a GitHub release the app can download
+        type: boolean
+        default: false
+  push:
+    branches: [main]
+    paths: ['distro/**', '.github/workflows/distro.yml']
+
+permissions:
+  contents: write
+
+concurrency:
+  group: distro-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  distro:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    env:
+      SWIFT: ${{ inputs.swift || '6.4.3' }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Pick the xtool release
+        id: xtool
+        run: |
+          tag="${{ inputs.xtool }}"
+          if [ -z "$tag" ]; then
+            tag=$(gh api repos/xtool-org/xtool/releases/latest --jq .tag_name)
+          fi
+          echo "xtool $tag"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
+      - name: Build the distro (Debian 13 + Swift + xtool)
+        run: bash distro/build-distro.sh "$SWIFT" "${{ steps.xtool.outputs.tag }}" "$RUNNER_TEMP/distro"
+
+      - name: Test swift, xtool and a real Swift build
+        run: bash distro/test-distro.sh "$RUNNER_TEMP/distro/root"
+
+      - name: Pack
+        id: pack
+        run: |
+          name="xtool-box-distro-swift${SWIFT}-xtool${{ steps.xtool.outputs.tag }}"
+          bash distro/pack-distro.sh "$RUNNER_TEMP/distro/root" dist "$name"
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+          ls -l dist
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.pack.outputs.name }}
+          path: dist/
+          compression-level: 0
+          retention-days: 14
+
+      - name: Publish release
+        if: inputs.publish
+        run: |
+          tag="distro-swift${SWIFT}-xtool${{ steps.xtool.outputs.tag }}-r${{ github.run_number }}"
+          gh release create "$tag" dist/* --repo "$GITHUB_REPOSITORY" \
+            --title "Linux distro: Swift $SWIFT, xtool ${{ steps.xtool.outputs.tag }}" \
+            --notes "Debian 13 x86-64 with Swift $SWIFT and xtool ${{ steps.xtool.outputs.tag }}, for the xtool-box app. Contains no Apple SDK: each user makes their own with xtool setup from Xcode.xip."
