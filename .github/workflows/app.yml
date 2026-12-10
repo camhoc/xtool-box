@@ -22,7 +22,8 @@ concurrency:
 
 jobs:
   ipa:
-    runs-on: macos-26
+    # arm64 macos-26 runners often go unclaimed for hours; the Intel image picks up (it still builds arm64 iOS apps).
+    runs-on: macos-26-intel
     timeout-minutes: 60
     env:
       MADEIRA_TAG: ${{ inputs.madeira_tag || '0.2.183-eac' }}
