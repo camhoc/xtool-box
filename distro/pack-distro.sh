@@ -9,7 +9,8 @@ name="${3:?archive name, without extension}"
 mkdir -p "$out"
 archive="$out/$name.tar.xz"
 # Numeric owners: the phone has no "root" or "user" accounts to map names to.
-sudo tar -C "$root" --numeric-owner -cf - . | xz -T0 -6 > "$archive"
+# One xz block (-T1): the app decodes it with Apple's LZMA decoder, as Madeira does.
+sudo tar -C "$root" --numeric-owner --format=gnu -cf - . | xz -T1 -6 > "$archive"
 size=$(stat -c %s "$archive")
 sha=$(sha256sum "$archive" | cut -d' ' -f1)
 unpacked=$(sudo du -sb "$root" | cut -f1)

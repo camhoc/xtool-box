@@ -31,4 +31,8 @@ mkdir -p "$out/root"
 sudo tar -C "$out/root" -xpf "$out/rootfs.tar" --exclude='./dev/*' --exclude='./proc/*' --exclude='./sys/*'
 rm -f "$out/rootfs.tar"
 sudo rm -f "$out/root/.dockerenv" "$out/root/inside.sh"
+# Docker mounts its own resolv.conf and hosts, so the exported ones are empty.
+printf 'nameserver 1.1.1.1\nnameserver 8.8.8.8\n' | sudo tee "$out/root/etc/resolv.conf" >/dev/null
+printf '127.0.0.1 localhost\n::1 localhost\n' | sudo tee "$out/root/etc/hosts" >/dev/null
+echo xtool-box | sudo tee "$out/root/etc/hostname" >/dev/null
 sudo du -sh "$out/root"
