@@ -117,6 +117,7 @@ final class LinuxEngine: ObservableObject {
         ]
         guard let url = c.url else { return }
         status = "Opening StikDebug…"
+        AppLog.log("jit: opening StikDebug")
         UIApplication.shared.open(url, options: [:]) { ok in
             if !ok { self.status = "StikDebug is not installed, or it refused the request." ; return }
             self.waitForDebugger(deadline: Date().addingTimeInterval(90))
@@ -127,10 +128,12 @@ final class LinuxEngine: ObservableObject {
         if jp_is_debugged() && jp_is_traced() {
             jitReady = true
             status = "JIT is on."
+            AppLog.log("jit: debugger attached")
             return
         }
         if Date() > deadline {
             status = "StikDebug did not attach within 90 seconds. Check its pairing file and VPN, then try again."
+            AppLog.log("jit: no debugger after 90 s")
             return
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { self.waitForDebugger(deadline: deadline) }
@@ -159,6 +162,7 @@ final class LinuxEngine: ObservableObject {
         UserDefaults.standard.set(ramBudgetMB, forKey: "ramBudgetMB")
         UIApplication.shared.isIdleTimerDisabled = true
         let arenaBytes = arenaMB << 20, swap = Int32(swapMB), budget = ramBudgetMB
+        AppLog.log("linux: starting, JIT \(arenaMB) MB, swap \(swapMB) MB, RAM budget \(budget) MB")
 
         DispatchQueue.global(qos: .userInitiated).async {
             do {
@@ -179,6 +183,7 @@ final class LinuxEngine: ObservableObject {
                     throw EngineError.message(String(cString: error) + ": " + String(cString: details))
                 }
                 // The engine needs no debugger once its arena is open (Madeira and ObeliskHello).
+                AppLog.log(String(format: "linux: JIT region 0x%lx, arena open", UInt(bitPattern: rx)))
                 JIT26Detach()
                 guard let rw = jp_make_rw_alias(rx, 16384), loaded.probe(rx, rw) == 42 else {
                     throw EngineError.message("The JIT execution check did not return 42.")
@@ -203,6 +208,7 @@ final class LinuxEngine: ObservableObject {
                 var argv: [UnsafePointer<CChar>?] = strings.map { UnsafePointer($0) }
                 argv.append(nil)
                 DispatchQueue.main.async { self.status = "Starting Linux…" }
+                AppLog.log("linux: JIT probe OK; running agent, log \(log.lastPathComponent)")
                 let rc = Self.root.path.withCString { root in
                     log.path.withCString { logPath in
                         argv.withUnsafeBufferPointer { buffer in
@@ -215,6 +221,7 @@ final class LinuxEngine: ObservableObject {
                 guard rc == 0 else { throw EngineError.message("The Linux engine refused to start (\(rc)).") }
                 self.waitForAgent(deadline: Date().addingTimeInterval(600))
             } catch {
+                AppLog.log("linux: failed: \(error.localizedDescription)")
                 DispatchQueue.main.async {
                     self.phase = .failed(error.localizedDescription + " Close the app from the app switcher before trying again.")
                     UIApplication.shared.isIdleTimerDisabled = false
@@ -226,6 +233,7 @@ final class LinuxEngine: ObservableObject {
     private func waitForAgent(deadline: Date) {
         let ready = Self.jobs.appendingPathComponent("ready")
         if let text = try? String(contentsOf: ready, encoding: .utf8) {
+            AppLog.log("linux: \(text.trimmingCharacters(in: .whitespacesAndNewlines))")
             DispatchQueue.main.async {
                 if self.phase == .starting { self.phase = .running }
                 self.status = text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -240,6 +248,7 @@ final class LinuxEngine: ObservableObject {
     }
 
     private func ended(_ code: Int32) {
+        AppLog.log("linux: ended with status \(code)")
         phase = .ended(code)
         status = "Linux ended (status \(code)). Close xtool-box from the app switcher and open it again to start Linux again."
         UIApplication.shared.isIdleTimerDisabled = false

@@ -4,9 +4,24 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
+final class AppDelegate: NSObject, UIApplicationDelegate {
+    func application(_ application: UIApplication, handleEventsForBackgroundURLSession identifier: String,
+                     completionHandler: @escaping () -> Void) {
+        if identifier == Distro.sessionID { Distro.shared.backgroundCompletion = completionHandler }
+        Distro.shared.reconnect()
+    }
+}
+
 @main
 struct XtoolBoxApp: App {
-    init() { LinuxEngine.launch() }
+    @UIApplicationDelegateAdaptor(AppDelegate.self) private var delegate
+    init() {
+        LinuxEngine.launch()
+        let info = Bundle.main.infoDictionary ?? [:]
+        AppLog.log("xtool-box \(info["CFBundleShortVersionString"] ?? "?") (\(info["CFBundleVersion"] ?? "?")) started, \(UIDevice.current.systemName) \(UIDevice.current.systemVersion)")
+        if let v = LinuxEngine.distroVersions { AppLog.log("distro installed: \(v)") } else { AppLog.log("no distro installed yet") }
+        Distro.shared.reconnect()
+    }
     var body: some Scene {
         WindowGroup { RootView() }
     }
@@ -29,6 +44,9 @@ struct RootView: View {
             .navigationTitle("xtool-box")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    NavigationLink { LogView() } label: { Image(systemName: "doc.text.magnifyingglass") }
+                }
                 ToolbarItem(placement: .topBarTrailing) {
                     NavigationLink { SettingsView() } label: { Image(systemName: "gearshape") }
                 }
@@ -58,9 +76,11 @@ struct SetupView: View {
                 }
                 if distro.working {
                     ProgressView(value: distro.progress)
-                    Text(distro.status).font(.footnote)
+                    Text(distro.status).font(.footnote).monospacedDigit()
+                    if distro.downloading { Button("Pause download") { distro.pause() } }
                 } else {
-                    Button(distro.installed ? "Download the newest distro again" : "Download and install (about 1 GB)") { distro.download() }
+                    if distro.paused { Button("Resume download") { distro.resumeDownload() } }
+                    Button(distro.installed ? "Download the newest distro again" : "Download and install (890 MB)") { distro.download() }
                     Button("Install from Files (.tar.xz)") { picking = true }
                     if !distro.status.isEmpty { Text(distro.status).font(.footnote).foregroundStyle(.secondary) }
                 }
@@ -90,7 +110,7 @@ struct SetupView: View {
                 if !engine.status.isEmpty { Text(engine.status).font(.footnote).foregroundStyle(.secondary) }
             }
             Section("Files") {
-                Text("Your Linux home folder is Files › On My iPhone › xtool-box › home. Put Xcode.xip there for xtool setup; your projects and built IPAs are there too. Engine logs are in xtool-box › logs.")
+                Text("Your Linux home folder is Files › On My iPhone › xtool-box › home. Put Xcode.xip there for xtool setup; your projects and built IPAs are there too. Logs: the button at the top left, or xtool-box › logs.")
                     .font(.footnote).foregroundStyle(.secondary)
             }
         }

@@ -35,6 +35,7 @@ final class Terminal: ObservableObject {
             return
         }
         append("\n$ \(command)\n")
+        AppLog.log("terminal: $ \(command)")
         job = base
         offset = 0
         busy = true
@@ -68,6 +69,7 @@ final class Terminal: ObservableObject {
             readOutput(job.appendingPathExtension("out"))
             let code = rc.trimmingCharacters(in: .whitespacesAndNewlines)
             if code != "0" { append("[exit \(code)]\n") }
+            AppLog.log("terminal: exit \(code)")
             timer?.invalidate(); timer = nil
             busy = false
             current = nil
