@@ -1,0 +1,40 @@
+name: Publish distro from a run
+
+# Publishes the distro built by an earlier "Build Linux distro" run as a release, without
+# rebuilding it. The app's "Download and install" takes the newest such release.
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: Run id of a successful "Build Linux distro" run
+        required: true
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Download the distro artifact
+        run: |
+          name=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/${{ inputs.run_id }}/artifacts" \
+                 --jq '[.artifacts[] | select(.name | startswith("xtool-box-distro"))][0].name')
+          test -n "$name" || { echo "error: run ${{ inputs.run_id }} has no distro artifact"; exit 1; }
+          echo "NAME=$name" >> "$GITHUB_ENV"
+          gh run download "${{ inputs.run_id }}" --repo "$GITHUB_REPOSITORY" -n "$name" -D dist
+          ls -l dist
+          python3 -c "import json,sys; m=json.load(open('dist/$name.json')); print(m)"
+          (cd dist && echo "$(python3 -c "import json; print(json.load(open('$name.json'))['sha256'])")  $name.tar.xz" | sha256sum -c -)
+
+      - name: Create the release
+        run: |
+          tag="${NAME#xtool-box-}-r${{ inputs.run_id }}"
+          versions=$(python3 -c "import json; v=json.load(open('dist/$NAME.json'))['versions']; print(', '.join(f'{k} {v[k]}' for k in ('debian','swift','xtool') if k in v))")
+          gh release create "$tag" dist/* --repo "$GITHUB_REPOSITORY" \
+            --title "Linux distro ($versions)" \
+            --notes "Debian x86-64 with Swift and xtool for the xtool-box app ($versions). Built by run ${{ inputs.run_id }}. It contains no Apple SDK: each user makes their own with xtool setup from Xcode.xip."
