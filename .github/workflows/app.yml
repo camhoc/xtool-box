@@ -1,0 +1,104 @@
+name: Build app IPA
+
+# Builds the xtool-box app. The Linux engine (ObeliskCore.framework) is taken unchanged from
+# Madeira's Wine Linux release IPA; its sources are in User-8753102/madeira-linux (obelisk/).
+
+on:
+  workflow_dispatch:
+    inputs:
+      madeira_tag:
+        description: madeira-linux release that provides ObeliskCore.framework
+        default: 0.2.183-eac
+  push:
+    branches: [main]
+    paths: ['app/**', '.github/workflows/app.yml']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: app-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ipa:
+    runs-on: macos-26
+    timeout-minutes: 60
+    env:
+      MADEIRA_TAG: ${{ inputs.madeira_tag || '0.2.183-eac' }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Pick the newest Xcode
+        run: |
+          ls -d /Applications/Xcode*.app
+          xcode=$(ls -d /Applications/Xcode*.app | sort -V | tail -1)
+          sudo xcode-select -s "$xcode"
+          xcodebuild -version
+
+      - name: Take the Linux engine from Madeira's release IPA
+        run: |
+          url=$(gh api "repos/User-8753102/madeira-linux/releases/tags/$MADEIRA_TAG" \
+                --jq '[.assets[] | select(.name | endswith(".ipa"))][0].browser_download_url')
+          test -n "$url" || { echo "error: no IPA in madeira-linux release $MADEIRA_TAG"; exit 1; }
+          echo "Madeira IPA: $url"
+          curl -fL --retry 3 -o "$RUNNER_TEMP/madeira.ipa" "$url"
+          mkdir -p "$RUNNER_TEMP/madeira"
+          unzip -q "$RUNNER_TEMP/madeira.ipa" -d "$RUNNER_TEMP/madeira"
+          app=$(ls -d "$RUNNER_TEMP"/madeira/Payload/*.app)
+          ls "$app/Frameworks"
+          mkdir -p app/Frameworks
+          rm -rf app/Frameworks/ObeliskCore.framework
+          ditto "$app/Frameworks/ObeliskCore.framework" app/Frameworks/ObeliskCore.framework
+          echo "--- ObeliskCore links against:"
+          otool -L app/Frameworks/ObeliskCore.framework/ObeliskCore
+          # Any @rpath framework it needs comes along too (DXMTNative is loaded only for games).
+          for dep in $(otool -L app/Frameworks/ObeliskCore.framework/ObeliskCore | awk '/@rpath\/.*\.framework/ {print $1}'); do
+            name=$(echo "$dep" | sed -E 's#@rpath/([^/]+\.framework).*#\1#')
+            [ "$name" = ObeliskCore.framework ] && continue
+            echo "also embedding $name"
+            ditto "$app/Frameworks/$name" "app/Frameworks/$name"
+          done
+          echo "--- ABI and exports"
+          nm -gU app/Frameworks/ObeliskCore.framework/ObeliskCore | grep -E 'md_obelisk_(abi_version|arena_open|run|jit_probe|set_code_cache_max|set_stage)$'
+
+      - name: Generate the Xcode project
+        working-directory: app
+        run: |
+          brew install xcodegen
+          xcodegen generate
+
+      - name: Build
+        working-directory: app
+        run: |
+          set -o pipefail
+          xcodebuild -project XtoolBox.xcodeproj -scheme XtoolBox -configuration Release \
+            -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY='' build \
+            | tee build.log | grep -E 'error:|warning: .*XtoolBox/|BUILD (SUCCEEDED|FAILED)' || true
+          grep -q 'BUILD SUCCEEDED' build.log || { tail -60 build.log; exit 1; }
+
+      - name: Package the IPA
+        working-directory: app
+        run: |
+          app=build/Build/Products/Release-iphoneos/XtoolBox.app
+          # Embed any extra frameworks found above (xcodegen embeds ObeliskCore).
+          for fw in Frameworks/*.framework; do
+            [ -d "$app/Frameworks/$(basename "$fw")" ] || ditto "$fw" "$app/Frameworks/$(basename "$fw")"
+          done
+          for fw in "$app"/Frameworks/*.framework; do codesign --force --sign - "$fw"; done
+          # Ad-hoc signature with the requested entitlements: SideStore and others re-sign it.
+          codesign --force --sign - --entitlements XtoolBox/XtoolBox.entitlements "$app"
+          codesign -d --entitlements :- "$app" | grep -q get-task-allow
+          test -f "$app/agent.sh" && test -f "$app/madeira-jit.js"
+          mkdir -p ../dist/Payload
+          ditto "$app" ../dist/Payload/XtoolBox.app
+          cd ../dist && zip -qry xtool-box.ipa Payload && rm -rf Payload
+          ls -l
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: xtool-box-ipa
+          path: dist/xtool-box.ipa
+          compression-level: 0

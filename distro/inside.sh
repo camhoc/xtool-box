@@ -20,7 +20,10 @@ base="https://download.swift.org/swift-${SWIFT_VERSION}-release/debian13/swift-$
 file="swift-${SWIFT_VERSION}-RELEASE-debian13.tar.gz"
 curl -fsSLO "$base/$file"
 curl -fsSLO "$base/$file.sig"
-curl -fsSL https://www.swift.org/keys/all-keys.asc | gpg --batch --import -
+# swift.org's active signing keys (https://www.swift.org/keys/active).
+for key in release-key-swift-6.x automatic-signing-key-4; do
+    curl -fsSL "https://swift.org/keys/$key.asc" | gpg --batch --import -
+done
 gpg --batch --verify "$file.sig" "$file"
 tar -xzf "$file" --directory / --strip-components=1
 rm -f "$file" "$file.sig"
