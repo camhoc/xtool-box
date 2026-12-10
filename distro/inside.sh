@@ -35,6 +35,8 @@ chmod +x xtool.AppImage
 ./xtool.AppImage --appimage-extract >/dev/null
 rm -rf /opt/xtool
 mv squashfs-root /opt/xtool
+# The AppImage unpacks its folders as 0700 root: the guest runs as "user", so open them up.
+chmod -R a+rX /opt/xtool
 rm -f xtool.AppImage
 echo "--- /opt/xtool:"; ls -la /opt/xtool; ls -la /opt/xtool/usr/bin 2>/dev/null || true
 # A small launcher instead of a symlink, so it works however the AppImage lays out AppRun.
