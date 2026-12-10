@@ -138,13 +138,15 @@ jobs:
           test -f "$app/PlugIns/MadeiraJITHelper.appex/Info.plist" && test -d "$app/Frameworks/StikJIT.framework"
           mkdir -p ../dist/Payload
           ditto "$app" ../dist/Payload/XtoolBox.app
-          cd ../dist && zip -qry xtool-box.ipa Payload && rm -rf Payload
+          cd ../dist && zip -qry xtool-box.ipa Payload
+          # Test variant without the JIT helper extension, for sideloaders that refuse app extensions.
+          rm -rf Payload/XtoolBox.app/PlugIns && zip -qry xtool-box-nojithelper.ipa Payload && rm -rf Payload
           ls -l
 
       - uses: actions/upload-artifact@v4
         with:
           name: xtool-box-ipa
-          path: dist/xtool-box.ipa
+          path: dist/*.ipa
           compression-level: 0
 
       - name: Publish as the "app-latest" release (direct download link for phones)
@@ -152,6 +154,6 @@ jobs:
         run: |
           version=$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' app/build/Build/Products/Release-iphoneos/XtoolBox.app/Info.plist)
           gh release delete app-latest --repo "$GITHUB_REPOSITORY" --yes --cleanup-tag || true
-          gh release create app-latest dist/xtool-box.ipa --repo "$GITHUB_REPOSITORY" --prerelease \
+          gh release create app-latest dist/xtool-box.ipa dist/xtool-box-nojithelper.ipa --repo "$GITHUB_REPOSITORY" --prerelease \
             --title "xtool-box app $version (latest build)" \
             --notes "Latest app build from ${GITHUB_SHA::7}, run ${{ github.run_id }}. Download xtool-box.ipa and sideload it."
