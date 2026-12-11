@@ -5,7 +5,12 @@
 set -euo pipefail
 R=camhoc/xtool-box-remote; I=1; WAIT=${XB_WAIT:-120}
 verb=$1; shift || true
-if [ "$verb" = run ]; then body=$(printf 'xtool-box run\n```\n%s\n```' "$*"); else body="xtool-box $verb${*:+ $*}"; fi
+if [ "$verb" = run ]; then
+  # One line only: GitHub adds a footer to comments posted from here, which a multi-line body would pick up.
+  cmd="$*"; case "$cmd" in *$'\n'*) cmd="echo $(printf '%s' "$cmd" | base64 -w0) | base64 -d | bash";; esac
+  body="xtool-box run $cmd"
+else body="xtool-box $verb${*:+ $*}"
+fi
 id=$(gh api repos/$R/issues/$I/comments -f body="$body" --jq .id)
 echo "posted $id"
 end=$((SECONDS+WAIT))
